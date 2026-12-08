@@ -366,7 +366,7 @@
         <div class="modal-card" style="text-align: center;">
             <h3 style="margin-top:0;">Supervisor Access Security</h3>
             <p style="font-size: 0.85rem; color: #64748b;">Enter password to access supervisor portal.</p>
-            <input type="password" id="password-input" value="" placeholder="Enter password" style="margin-bottom: 1.25rem; text-align: center; font-size: 1.1rem; letter-spacing: 2px;">
+            <input type="password" id="password-input" value="" placeholder="Enter password" style="margin-bottom: 1.25rem; text-align: center; font-size: 1.1rem; letter-spacing: 2px;" onkeydown="if(event.key==='Enter') verifyPassword()">
             <div style="display: flex; gap: 10px;">
                 <button class="btn" style="flex: 1;" onclick="verifyPassword()">Unlock</button>
                 <button class="btn btn-secondary" style="flex: 1; background: #e2e8f0; color: #334155;" onclick="closePasswordModal()">Cancel</button>
@@ -426,7 +426,7 @@
         <div class="modal-card" style="text-align: center;">
             <h3 style="margin-top:0;">Kiosk Upload Security</h3>
             <p style="font-size: 0.85rem; color: #64748b;">Enter password to upload a new Kiosk Schedule.</p>
-            <input type="password" id="kiosk-password-input" value="" placeholder="Enter password" style="margin-bottom: 1.25rem; text-align: center; font-size: 1.1rem; letter-spacing: 2px;">
+            <input type="password" id="kiosk-password-input" value="" placeholder="Enter password" style="margin-bottom: 1.25rem; text-align: center; font-size: 1.1rem; letter-spacing: 2px;" onkeydown="if(event.key==='Enter') verifyKioskPassword()">
             <div style="display: flex; gap: 10px;">
                 <button class="btn" style="flex: 1;" onclick="verifyKioskPassword()">Unlock</button>
                 <button class="btn btn-secondary" style="flex: 1; background: #e2e8f0; color: #334155;" onclick="closeKioskPasswordModal()">Cancel</button>
@@ -929,24 +929,41 @@
             }
         }
 
+        function checkPortalPassword(inputId, onSuccess) {
+            const inputEl = document.getElementById(inputId);
+            const pwd = inputEl.value;
+            if (!pwd) return;
+
+            db.ref('portalConfig/adminPassword').once('value')
+                .then((snapshot) => {
+                    const storedPwd = snapshot.val();
+                    if (storedPwd !== null && pwd === String(storedPwd)) {
+                        inputEl.value = '';
+                        onSuccess();
+                    } else {
+                        alert("Incorrect password! Access denied.");
+                        inputEl.value = '';
+                    }
+                })
+                .catch((err) => {
+                    alert("Unable to verify password: " + err.message);
+                });
+        }
+
         function requestSupervisorAccess() {
             document.getElementById('password-input').value = '';
             document.getElementById('modal-overlay').style.display = 'flex';
+            document.getElementById('password-input').focus();
         }
         function closePasswordModal() {
             document.getElementById('password-input').value = '';
             document.getElementById('modal-overlay').style.display = 'none';
         }
         function verifyPassword() {
-            const pwd = document.getElementById('password-input').value;
-            if (pwd === "@Trec123") {
-                document.getElementById('password-input').value = '';
+            checkPortalPassword('password-input', () => {
                 closePasswordModal();
                 document.getElementById('sup-name-modal').style.display = 'flex';
-            } else {
-                alert("Incorrect password! Access denied.");
-                document.getElementById('password-input').value = '';
-            }
+            });
         }
 
         function confirmSupervisorName() {
@@ -1666,21 +1683,17 @@
         function requestKioskUploadAccess() {
             document.getElementById('kiosk-password-input').value = '';
             document.getElementById('kiosk-password-modal').style.display = 'flex';
+            document.getElementById('kiosk-password-input').focus();
         }
         function closeKioskPasswordModal() {
             document.getElementById('kiosk-password-input').value = '';
             document.getElementById('kiosk-password-modal').style.display = 'none';
         }
         function verifyKioskPassword() {
-            const pwd = document.getElementById('kiosk-password-input').value;
-            if (pwd === "@Trec123") {
-                document.getElementById('kiosk-password-input').value = '';
+            checkPortalPassword('kiosk-password-input', () => {
                 closeKioskPasswordModal();
                 document.getElementById('kiosk-name-modal').style.display = 'flex';
-            } else {
-                alert("Incorrect password! Access denied.");
-                document.getElementById('kiosk-password-input').value = '';
-            }
+            });
         }
 
         function confirmKioskUploaderName() {
