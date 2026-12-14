@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"> 
 <head>
-    <meta charset="UTF-8">  
+    <meta charset="UTF-8"> 
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Petro Overtime Management Portal</title>
     <!-- Firebase SDKs (Compat Version) -->
@@ -384,11 +384,20 @@
         </div>
     </div>
 
-    <!-- EXPORT DATE RANGE MODAL -->
+    <!-- EXPORT DATE RANGE & STATUS MODAL -->
     <div id="export-modal">
         <div class="modal-card">
             <h3 style="margin-top:0; margin-bottom:0.4rem;">📥 Export Overtime Report</h3>
-            <p style="font-size: 0.85rem; color: #64748b; margin-top:0; margin-bottom:1.15rem;">Select a date range for the Excel report (leave blank to export all dates).</p>
+            <p style="font-size: 0.85rem; color: #64748b; margin-top:0; margin-bottom:1.15rem;">Choose status and date range for the Excel report (leave dates blank to export all dates).</p>
+            <div style="margin-bottom: 0.85rem;">
+                <label for="export-status-filter">Status to Include</label>
+                <select id="export-status-filter">
+                    <option value="">All Statuses (Approved, Rejected, Pending)</option>
+                    <option value="Approved">Approved Only</option>
+                    <option value="Rejected">Rejected Only</option>
+                    <option value="Pending">Pending Only</option>
+                </select>
+            </div>
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 0.85rem;">
                 <div>
                     <label for="export-start-date">From Date</label>
@@ -1492,6 +1501,9 @@
             const mode = document.getElementById('filter-sup-mode').value;
             const startInput = document.getElementById('export-start-date');
             const endInput = document.getElementById('export-end-date');
+            const statusInput = document.getElementById('export-status-filter');
+
+            statusInput.value = document.getElementById('filter-status').value || '';
 
             if (mode === 'date-range') {
                 startInput.value = document.getElementById('filter-sup-start').value || '';
@@ -1524,6 +1536,7 @@
         function exportToExcel() {
             const startDate = document.getElementById('export-start-date').value;
             const endDate = document.getElementById('export-end-date').value;
+            const statusFilter = document.getElementById('export-status-filter').value;
 
             if (startDate && endDate && startDate > endDate) {
                 alert("'From Date' cannot be later than 'To Date'.");
@@ -1535,6 +1548,9 @@
                 return (a.id || 0) - (b.id || 0);
             });
 
+            if (statusFilter) {
+                exportReqs = exportReqs.filter(r => (r.status || 'Pending') === statusFilter);
+            }
             if (startDate) {
                 exportReqs = exportReqs.filter(r => r.date && r.date >= startDate);
             }
@@ -1543,13 +1559,14 @@
             }
 
             if (exportReqs.length === 0) {
-                alert("No overtime requests found within the selected date range.");
+                alert("No overtime requests found matching the selected status and date range.");
                 return;
             }
 
             const rangeLabel = (startDate || endDate)
                 ? `${startDate || 'Beginning'} to ${endDate || 'Latest'}`
                 : 'All Dates';
+            const statusLabel = statusFilter || 'All Statuses';
 
             // Compute daily totals per agent for "Computed OT per Day"
             const agentDailyTotals = {};
@@ -1574,7 +1591,7 @@
                 </head>
                 <body>
                     <h2>🛡️ Petro Overtime Management - Comprehensive Report</h2>
-                    <p><b>Date Range:</b> ${rangeLabel} &nbsp;|&nbsp; <b>Generated On:</b> ${new Date().toLocaleString()}</p>
+                    <p><b>Status:</b> ${statusLabel} &nbsp;|&nbsp; <b>Date Range:</b> ${rangeLabel} &nbsp;|&nbsp; <b>Generated On:</b> ${new Date().toLocaleString()}</p>
 
                     <h3>1. Summary Per Team Lead (Approved Hours)</h3>
                     <table>
@@ -1687,6 +1704,7 @@
                 </html>
             `;
 
+            const statusSlug = statusFilter ? `_${statusFilter}` : '';
             const fileSuffix = (startDate || endDate)
                 ? `${startDate || 'start'}_to_${endDate || 'end'}`
                 : new Date().toISOString().slice(0, 10);
@@ -1695,7 +1713,7 @@
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
             link.href = url;
-            link.download = `Petro_Overtime_Report_${fileSuffix}.xls`;
+            link.download = `Petro_Overtime_Report${statusSlug}_${fileSuffix}.xls`;
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
