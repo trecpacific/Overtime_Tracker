@@ -305,7 +305,7 @@
         .action-icon.delete:hover { background: #e2e8f0; border-color: #64748b; }
         .action-icon.email:hover { background: #f0fdf4; border-color: #22c55e; }
 
-        #modal-overlay, #settings-modal, #sup-name-modal {
+        #modal-overlay, #settings-modal, #sup-name-modal, #export-modal {
             position: fixed; top: 0; left: 0; width: 100%; height: 100%;
             background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px);
             display: none; justify-content: center; align-items: center; z-index: 1000;
@@ -381,6 +381,31 @@
             <p style="font-size: 0.85rem; color: #64748b;">Please select your name for approval audit history logging.</p>
             <select id="active-supervisor-name" style="margin-bottom: 1.25rem; text-align: center; font-size: 1rem;"><option value="">Loading...</option></select>
             <button class="btn" style="width: 100%;" onclick="confirmSupervisorName()">Continue to Dashboard</button>
+        </div>
+    </div>
+
+    <!-- EXPORT DATE RANGE MODAL -->
+    <div id="export-modal">
+        <div class="modal-card">
+            <h3 style="margin-top:0; margin-bottom:0.4rem;">📥 Export Overtime Report</h3>
+            <p style="font-size: 0.85rem; color: #64748b; margin-top:0; margin-bottom:1.15rem;">Select a date range for the Excel report (leave blank to export all dates).</p>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 0.85rem;">
+                <div>
+                    <label for="export-start-date">From Date</label>
+                    <input type="date" id="export-start-date">
+                </div>
+                <div>
+                    <label for="export-end-date">To Date</label>
+                    <input type="date" id="export-end-date">
+                </div>
+            </div>
+            <div style="margin-bottom: 1.25rem; text-align: right;">
+                <button type="button" class="btn-secondary" style="background: #94a3b8;" onclick="clearExportDates()">Clear Dates (All)</button>
+            </div>
+            <div style="display: flex; gap: 10px;">
+                <button class="btn" style="flex: 1; background: #10b981;" onclick="exportToExcel()">Download Excel</button>
+                <button class="btn btn-secondary" style="flex: 1; background: #e2e8f0; color: #334155;" onclick="closeExportModal()">Cancel</button>
+            </div>
         </div>
     </div>
 
@@ -622,7 +647,7 @@
                 </div>
                 <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
                     <button class="btn" style="padding: 0.45rem 0.9rem; background: #0284c7; font-size: 0.82rem; width: auto;" onclick="sendBulkOutlookEmail()">📧 Bulk Commit</button>
-                    <button class="btn" style="padding: 0.45rem 0.9rem; background: #10b981; font-size: 0.82rem; width: auto;" onclick="exportToExcel()">📥 Export Excel</button>
+                    <button class="btn" style="padding: 0.45rem 0.9rem; background: #10b981; font-size: 0.82rem; width: auto;" onclick="openExportModal()">📥 Export Excel</button>
                     <button class="icon-btn" style="padding: 0.45rem 0.9rem; font-size: 0.82rem;" onclick="toggleSettingsModal()">⚙️ Roster</button>
                 </div>
             </div>
@@ -1207,6 +1232,7 @@
                 signatureData,
                 status: "Pending",
                 actionBy: "",
+                actionAt: "",
                 note: "",
                 submittedAt: timestampStr
             };
@@ -1253,7 +1279,8 @@
 
             container.innerHTML = agentReqs.map(r => {
                 const badgeClass = r.status === 'Approved' ? 'badge-approved' : (r.status === 'Rejected' ? 'badge-rejected' : 'badge-pending');
-                const auditText = r.actionBy ? `<br><small style="color:#0284c7;">Processed by: ${r.actionBy}</small>` : '';
+                const auditTimeStr = r.actionAt ? ` on ${r.actionAt}` : '';
+                const auditText = r.actionBy ? `<br><small style="color:#0284c7;">Processed by: ${r.actionBy}${auditTimeStr}</small>` : '';
                 const noteText = r.note ? `<br><small style="color:#475569; margin-top:4px; display:block;"><b>Lead Note:</b> ${r.note}</small>` : '';
                 return `<tr>
                     <td><b>${r.slot}</b> (${r.duration} hrs)<br><small style="color:#64748b;">${r.date}</small></td>
@@ -1335,10 +1362,13 @@
         function updateLeadAction(id, newStatus) {
             const noteInput = document.getElementById(`note_${id}`);
             const noteVal = noteInput ? noteInput.value : "";
+            const now = new Date();
+            const actionTimestampStr = now.toLocaleDateString() + ', ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             
             db.ref('requests/' + id).update({
                 status: newStatus,
                 actionBy: currentSupervisorName,
+                actionAt: actionTimestampStr,
                 note: noteVal
             });
         }
@@ -1454,11 +1484,79 @@
             window.location.href = `mailto:agents@company.com?subject=${subject}&body=${body}`;
         }
 
-        function exportToExcel() {
+        function openExportModal() {
             if (requests.length === 0) {
                 alert("No data available to export.");
                 return;
             }
+            const mode = document.getElementById('filter-sup-mode').value;
+            const startInput = document.getElementById('export-start-date');
+            const endInput = document.getElementById('export-end-date');
+
+            if (mode === 'date-range') {
+                startInput.value = document.getElementById('filter-sup-start').value || '';
+                endInput.value = document.getElementById('filter-sup-end').value || '';
+            } else if (mode === 'specific-day') {
+                const dayVal = document.getElementById('filter-sup-day').value || '';
+                startInput.value = dayVal;
+                endInput.value = dayVal;
+            } else if (mode === 'weekly' && document.getElementById('filter-sup-week-select').value) {
+                const [wStart, wEnd] = document.getElementById('filter-sup-week-select').value.split('_');
+                startInput.value = wStart || '';
+                endInput.value = wEnd || '';
+            } else {
+                startInput.value = '';
+                endInput.value = '';
+            }
+
+            document.getElementById('export-modal').style.display = 'flex';
+        }
+
+        function closeExportModal() {
+            document.getElementById('export-modal').style.display = 'none';
+        }
+
+        function clearExportDates() {
+            document.getElementById('export-start-date').value = '';
+            document.getElementById('export-end-date').value = '';
+        }
+
+        function exportToExcel() {
+            const startDate = document.getElementById('export-start-date').value;
+            const endDate = document.getElementById('export-end-date').value;
+
+            if (startDate && endDate && startDate > endDate) {
+                alert("'From Date' cannot be later than 'To Date'.");
+                return;
+            }
+
+            let exportReqs = [...requests].sort((a, b) => {
+                if ((a.date || '') !== (b.date || '')) return (a.date || '').localeCompare(b.date || '');
+                return (a.id || 0) - (b.id || 0);
+            });
+
+            if (startDate) {
+                exportReqs = exportReqs.filter(r => r.date && r.date >= startDate);
+            }
+            if (endDate) {
+                exportReqs = exportReqs.filter(r => r.date && r.date <= endDate);
+            }
+
+            if (exportReqs.length === 0) {
+                alert("No overtime requests found within the selected date range.");
+                return;
+            }
+
+            const rangeLabel = (startDate || endDate)
+                ? `${startDate || 'Beginning'} to ${endDate || 'Latest'}`
+                : 'All Dates';
+
+            // Compute daily totals per agent for "Computed OT per Day"
+            const agentDailyTotals = {};
+            exportReqs.forEach(r => {
+                const key = `${r.agent || ''}__${r.date || ''}`;
+                agentDailyTotals[key] = (agentDailyTotals[key] || 0) + (parseFloat(r.duration) || 0);
+            });
 
             let html = `
                 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
@@ -1476,7 +1574,7 @@
                 </head>
                 <body>
                     <h2>🛡️ Petro Overtime Management - Comprehensive Report</h2>
-                    <p><b>Generated On:</b> ${new Date().toLocaleString()}</p>
+                    <p><b>Date Range:</b> ${rangeLabel} &nbsp;|&nbsp; <b>Generated On:</b> ${new Date().toLocaleString()}</p>
 
                     <h3>1. Summary Per Team Lead (Approved Hours)</h3>
                     <table>
@@ -1493,7 +1591,7 @@
             let grandTotalApproved = 0;
 
             leadsList.forEach(l => {
-                let leadTotal = requests.filter(r => cleanLeadFormat(r.lead) === l && r.status === 'Approved').reduce((sum, r) => sum + r.duration, 0);
+                let leadTotal = exportReqs.filter(r => cleanLeadFormat(r.lead) === l && r.status === 'Approved').reduce((sum, r) => sum + (parseFloat(r.duration) || 0), 0);
                 grandTotalApproved += leadTotal;
                 html += `<tr><td><b>${l}</b></td><td>${leadTotal} hrs</td></tr>`;
             });
@@ -1511,6 +1609,7 @@
                         <thead>
                             <tr>
                                 <th>Date</th>
+                                <th>Approved Requests</th>
                                 <th>Total Approved Hours</th>
                             </tr>
                         </thead>
@@ -1518,12 +1617,14 @@
             `;
 
             let dateMap = {};
-            requests.filter(r => r.status === 'Approved' && r.date).forEach(r => {
-                dateMap[r.date] = (dateMap[r.date] || 0) + r.duration;
+            exportReqs.filter(r => r.status === 'Approved' && r.date).forEach(r => {
+                if (!dateMap[r.date]) dateMap[r.date] = { count: 0, hours: 0 };
+                dateMap[r.date].count += 1;
+                dateMap[r.date].hours += (parseFloat(r.duration) || 0);
             });
 
             Object.keys(dateMap).sort().forEach(d => {
-                html += `<tr><td>${d}</td><td>${dateMap[d]} hrs</td></tr>`;
+                html += `<tr><td>${d}</td><td>${dateMap[d].count}</td><td>${dateMap[d].hours} hrs</td></tr>`;
             });
 
             html += `
@@ -1534,35 +1635,47 @@
                     <table>
                         <thead>
                             <tr>
-                                <th>ID</th>
-                                <th>Agent Name</th>
+                                <th>Agent's Name</th>
                                 <th>Team Lead</th>
                                 <th>Date</th>
-                                <th>Time Slot</th>
-                                <th>Duration</th>
-                                <th>Status</th>
-                                <th>Processed By</th>
-                                <th>Lead Note</th>
+                                <th>Computed OT Time</th>
+                                <th>Computed OT per Day</th>
                                 <th>Submitted At</th>
+                                <th>Status</th>
+                                <th>Audit History (Processed By & Date/Time)</th>
+                                <th>Lead Note</th>
                             </tr>
                         </thead>
                         <tbody>
             `;
 
-            requests.forEach(r => {
-                let cleanSlot = (r.slot || '').replace(/–/g, '-').replace(/—/g, '-');
+            exportReqs.forEach(r => {
+                const cleanSlot = (r.slot || '').replace(/–/g, '-').replace(/—/g, '-');
+                const dur = parseFloat(r.duration) || 0;
+                const dayTotal = agentDailyTotals[`${r.agent || ''}__${r.date || ''}`] || dur;
+                const slotWithHrs = `${cleanSlot} (${dur} hrs)`;
+                const perDayText = dayTotal !== dur ? `${dur} hrs (Day Total: ${dayTotal} hrs)` : `${dur} hrs`;
+
+                let auditHistory = 'Pending Review';
+                if (r.status === 'Approved' || r.status === 'Rejected') {
+                    const who = r.actionBy || 'Supervisor';
+                    const when = r.actionAt ? ` on ${r.actionAt}` : '';
+                    auditHistory = `${r.status} by ${who}${when}`;
+                } else if (r.actionBy) {
+                    auditHistory = `Updated by ${r.actionBy}${r.actionAt ? ` on ${r.actionAt}` : ''}`;
+                }
+
                 html += `
                     <tr>
-                        <td>${r.id}</td>
-                        <td>${r.agent || ''}</td>
+                        <td><b>${r.agent || ''}</b></td>
                         <td>${cleanLeadFormat(r.lead) || ''}</td>
                         <td>${r.date || ''}</td>
-                        <td>${cleanSlot}</td>
-                        <td>${r.duration || 0} hrs</td>
+                        <td>${slotWithHrs}</td>
+                        <td>${perDayText}</td>
+                        <td>${r.submittedAt || 'N/A'}</td>
                         <td><b>${r.status || 'Pending'}</b></td>
-                        <td>${r.actionBy || 'None'}</td>
+                        <td>${auditHistory}</td>
                         <td>${r.note || ''}</td>
-                        <td>${r.submittedAt || ''}</td>
                     </tr>
                 `;
             });
@@ -1574,15 +1687,20 @@
                 </html>
             `;
 
+            const fileSuffix = (startDate || endDate)
+                ? `${startDate || 'start'}_to_${endDate || 'end'}`
+                : new Date().toISOString().slice(0, 10);
+
             const blob = new Blob([html], { type: 'application/vnd.ms-excel' });
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
             link.href = url;
-            link.download = `Petro_Overtime_Report_${new Date().toISOString().slice(0,10)}.xls`;
+            link.download = `Petro_Overtime_Report_${fileSuffix}.xls`;
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
             setTimeout(() => URL.revokeObjectURL(url), 1000);
+            closeExportModal();
         }
 
         function getFilteredRequestsForDashboard() {
@@ -1657,7 +1775,8 @@
                 const sigHtml = r.signatureData
                     ? `<img src="${r.signatureData}" loading="lazy" decoding="async" style="max-height:30px; border:1px solid #e2e8f0; background:#fff; border-radius:4px;" alt="Signature"/>`
                     : '<span style="font-style:italic; color:#64748b;">No signature</span>';
-                const auditHtml = r.actionBy ? `<br><small style="color:#0284c7; font-weight:600;">By: ${r.actionBy}</small>` : '';
+                const auditTimeStr = r.actionAt ? ` (${r.actionAt})` : '';
+                const auditHtml = r.actionBy ? `<br><small style="color:#0284c7; font-weight:600;">By: ${r.actionBy}${auditTimeStr}</small>` : '';
                 return `<tr>
                     <td><input type="checkbox" class="row-checkbox" value="${r.id}"></td>
                     <td><b>${r.agent}</b></td>
