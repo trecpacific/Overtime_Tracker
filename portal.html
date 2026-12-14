@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">  
+<html lang="en"> 
 <head>
     <meta charset="UTF-8"> 
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -7,7 +7,7 @@
     <!-- Firebase SDKs (Compat Version) -->
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
-    <!-- SheetJS for reading uploaded Kiosk Schedule .xlsx files (incl. cell fill colors) -->
+    <!-- SheetJS for reading uploaded Kiosk Schedule & Roster .xlsx files -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <style>
         :root {
@@ -421,16 +421,20 @@
     <!-- SETTINGS MODAL FOR SUPERVISOR -->
     <div id="settings-modal">
         <div class="modal-card large">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; gap: 8px; flex-wrap: wrap;">
                 <h3 style="margin:0; font-size: 1.1rem;">⚙️ Roster Management</h3>
-                <button class="btn btn-danger" style="padding: 0.3rem 0.6rem; font-size:0.8rem; width: auto;" onclick="toggleSettingsModal()">Close</button>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                    <label for="roster-file-input" class="btn" style="padding: 0.35rem 0.7rem; background: #0284c7; font-size: 0.78rem; width: auto; cursor: pointer; margin: 0;">📤 Upload Roster (.xlsx)</label>
+                    <input type="file" id="roster-file-input" accept=".xlsx,.xls" style="display: none;" onchange="handleRosterUpload(event)">
+                    <button class="btn btn-danger" style="padding: 0.3rem 0.6rem; font-size:0.8rem; width: auto;" onclick="toggleSettingsModal()">Close</button>
+                </div>
             </div>
 
             <div style="background: #f8fafc; padding: 1rem; border-radius: 10px; border: 1px solid var(--border-color); margin-bottom: 1.25rem;">
                 <h4 style="margin-top:0; margin-bottom:0.5rem; color:#334155; font-size: 0.9rem;">Add New Agent</h4>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
                     <input type="text" id="new-agent-name" placeholder="Name (e.g. John D.)" style="flex: 2; min-width: 130px;">
-                    <input type="text" id="new-agent-emp" placeholder="Emp No. (e.g. 12345)" style="flex: 1; min-width: 100px;">
+                    <input type="text" id="new-agent-emp" placeholder="Emp No. (e.g. 252064)" style="flex: 1; min-width: 100px;">
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                     <select id="new-agent-lead" style="flex: 1; min-width: 120px;"></select>
@@ -438,7 +442,7 @@
                 </div>
             </div>
 
-            <h4 style="margin-bottom: 0.5rem; color:#334155; font-size: 0.9rem;">Existing Roster List</h4>
+            <h4 style="margin-bottom: 0.5rem; color:#334155; font-size: 0.9rem;">Existing Roster List (First L. + Emp No.)</h4>
             <div class="table-responsive" style="max-height: 250px;">
                 <table style="margin:0;">
                     <thead>
@@ -519,7 +523,7 @@
 
                     <form id="ot-form" onsubmit="handleAgentSubmit(event)">
                         <div class="form-group">
-                            <label for="agent-name">Select Your Name</label>
+                            <label for="agent-name">Select Your Name & Emp No.</label>
                             <select id="agent-name" required onchange="renderAgentTracker()">
                                 <option value="">-- Choose Name --</option>
                             </select>
@@ -718,7 +722,7 @@
                     <thead>
                         <tr>
                             <th style="width: 30px;"><input type="checkbox" id="select-all-checkbox" onclick="toggleSelectAll(this)"></th>
-                            <th>Agent</th>
+                            <th>Agent & Emp No.</th>
                             <th>Team Lead</th>
                             <th>Date</th>
                             <th>Computed OT</th>
@@ -803,48 +807,81 @@
 
         const timeSlots = ["12am–1am", "12:30am–1:30am", "1am–2am", "1:30am–2:30am", "2am–3am", "2:30am–3:30am", "3am–4am", "3:30am–4:30am", "4am–5am", "4:30am–5:30am", "5am–6am", "5:30am–6:30am", "6am–7am", "6:30am–7:30am", "7am–8am", "7:30am–8:30am", "8am–9am", "8:30am–9:30am", "9am–10am", "9:30am–10:30am", "10am–11am", "10:30am–11:30am", "11am–12pm", "11:30am–12:30pm", "12pm–1pm", "12:30pm–1:30pm", "1pm–2pm", "1:30pm–2:30pm", "2pm–3pm", "2:30pm–3:30pm", "3pm–4pm", "3:30pm–4:30pm", "4pm–5pm", "4:30pm–5:30pm", "5pm–6pm", "5:30pm–6:30pm", "6pm–7pm", "6:30pm–7:30pm", "7pm–8pm", "7:30pm–8:30pm", "8pm–9pm", "8:30pm–9:30pm", "9pm–10pm", "9:30pm–10:30pm", "10pm–11pm", "10:30pm–11:30pm", "11pm–12am", "11:30pm–12:30am"];
 
-        let agents = []; // Loaded from Firebase (/agents) - nothing hardcoded in HTML
+        let agents = []; // Loaded from Firebase (/agents) - formatted as First L. + Emp No.
 
         let requests = [];
         let currentSupervisorName = "";
+
+        // Converts any full or partial name into "First L." (first name(s) + first letter of surname)
+        function formatFirstInitialLast(rawName) {
+            if (!rawName) return "";
+            const stripped = String(rawName).replace(/\([^)]*\)/g, "").trim();
+            if (!stripped) return "";
+            const parts = stripped.split(/\s+/).filter(Boolean);
+            if (parts.length === 1) return parts[0];
+            const firstPart = parts.slice(0, -1).join(" ");
+            const lastWord = parts[parts.length - 1].replace(/[^A-Za-z]/g, "");
+            if (!lastWord) return firstPart;
+            if (lastWord.length === 1) return `${firstPart} ${lastWord.toUpperCase()}.`;
+            return `${firstPart} ${lastWord[0].toUpperCase()}.`;
+        }
+
+        function formatAgentDisplay(ag) {
+            const shortName = formatFirstInitialLast(ag.name);
+            const emp = ag.emp ? String(ag.emp).trim() : "";
+            return emp ? `${shortName} (${emp})` : shortName;
+        }
 
         let agentNameIndex = new Map();
         function rebuildAgentNameIndex() {
             agentNameIndex = new Map();
             agents.forEach(a => {
-                const display = a.emp ? `${a.name} (${a.emp})` : a.name;
-                if (a.name) agentNameIndex.set(a.name.toLowerCase(), display);
-                if (a.emp) agentNameIndex.set(`${a.name} (${a.emp})`.toLowerCase(), display);
+                const shortName = formatFirstInitialLast(a.name);
+                const display = formatAgentDisplay(a);
+                if (a.name) agentNameIndex.set(String(a.name).toLowerCase(), display);
+                if (shortName) agentNameIndex.set(shortName.toLowerCase(), display);
+                if (a.emp) {
+                    agentNameIndex.set(`${a.name} (${a.emp})`.toLowerCase(), display);
+                    agentNameIndex.set(`${shortName} (${a.emp})`.toLowerCase(), display);
+                    agentNameIndex.set(String(a.emp).toLowerCase(), display);
+                }
             });
         }
         rebuildAgentNameIndex();
 
         function cleanNameFormat(nameStr) {
             if (!nameStr) return "";
-            const nameMap = {}; // Full-name mappings removed; names come from Firebase
-            if (nameMap[nameStr]) return nameMap[nameStr];
+            const rawStr = String(nameStr).trim();
+            const empMatch = rawStr.match(/\(([^)]+)\)/);
+            const extractedEmp = empMatch ? empMatch[1].trim() : "";
 
-            const indexedName = agentNameIndex.get(nameStr.toLowerCase());
-            if (indexedName) return indexedName;
+            const indexed = agentNameIndex.get(rawStr.toLowerCase()) ||
+                            (extractedEmp ? agentNameIndex.get(extractedEmp.toLowerCase()) : null);
+            if (indexed) return indexed;
 
-            return nameStr;
+            const shortName = formatFirstInitialLast(rawStr);
+            return extractedEmp ? `${shortName} (${extractedEmp})` : shortName;
         }
 
-        let supervisors = []; // Loaded from Firebase (/supervisors)
+        let supervisors = []; // Loaded from Firebase (/supervisor) - stored as First L.
 
         function getLeadNames(metricsOnly = false) {
-            return supervisors.filter(x => !metricsOnly || x.metrics).map(x => x.name);
+            return supervisors.filter(x => !metricsOnly || x.metrics).map(x => formatFirstInitialLast(x.name));
         }
 
         function cleanLeadFormat(leadStr) {
             if (!leadStr) return "";
-            const first = String(leadStr).trim().split(/[\s(]/)[0].toLowerCase();
-            const match = supervisors.find(x => x.name.split(" ")[0].toLowerCase() === first);
-            return match ? match.name : leadStr;
+            const shortInput = formatFirstInitialLast(leadStr);
+            const firstWord = shortInput.split(/\s+/)[0].toLowerCase();
+            const match = supervisors.find(x => {
+                const supShort = formatFirstInitialLast(x.name);
+                return supShort.toLowerCase() === shortInput.toLowerCase() ||
+                       supShort.split(/\s+/)[0].toLowerCase() === firstWord;
+            });
+            return match ? formatFirstInitialLast(match.name) : shortInput;
         }
 
         function populateSupervisorDropdowns() {
-            const withId = x => x.emp ? `${x.name} (${x.emp})` : x.name;
             const fill = (id, html) => {
                 const el = document.getElementById(id);
                 if (!el) return;
@@ -852,18 +889,25 @@
                 el.innerHTML = html;
                 if (prev && [...el.options].some(o => o.value === prev)) el.value = prev;
             };
-            const full = supervisors.map(x => { const o = document.createElement('option'); o.value = withId(x); o.textContent = withId(x); return o.outerHTML; }).join('');
-            const short = supervisors.map(x => { const o = document.createElement('option'); o.value = x.name; o.textContent = x.name; return o.outerHTML; }).join('');
-            fill('active-supervisor-name', full);
-            fill('kiosk-uploader-name', full);
-            fill('new-agent-lead', short);
-            fill('filter-lead', '<option value="">-- All Leads --</option>' + short);
+            const shortList = supervisors.map(x => {
+                const shortName = formatFirstInitialLast(x.name);
+                const o = document.createElement('option');
+                o.value = shortName;
+                o.textContent = shortName;
+                return o.outerHTML;
+            }).join('');
+            fill('active-supervisor-name', shortList);
+            fill('kiosk-uploader-name', shortList);
+            fill('new-agent-lead', shortList);
+            fill('filter-lead', '<option value="">-- All Leads --</option>' + shortList);
         }
 
         db.ref('supervisor').on('value', (snapshot) => {
             const data = snapshot.val();
             supervisors = data ? Object.values(data).filter(x => x && x.name).map(x => ({
-                name: String(x.name), emp: x.emp ? String(x.emp) : "", metrics: !!x.metrics
+                name: formatFirstInitialLast(x.name),
+                emp: x.emp ? String(x.emp).trim() : "",
+                metrics: !!x.metrics
             })) : [];
             populateSupervisorDropdowns();
         });
@@ -874,7 +918,7 @@
                 ...r,
                 agent: cleanNameFormat(r.agent),
                 lead: cleanLeadFormat(r.lead),
-                actionBy: cleanNameFormat(r.actionBy)
+                actionBy: cleanLeadFormat(r.actionBy)
             })) : [];
 
             if (document.getElementById('panel-supervisor').classList.contains('active')) {
@@ -891,10 +935,11 @@
                 agents = Object.values(data).map(a => {
                     const originalName = String(a.name || '');
                     const empMatch = originalName.match(/\(([^)]+)\)/);
-                    const cleanName = originalName.includes('(') ? originalName.split('(')[0].trim() : originalName;
-                    const cleanEmp = a.emp || (empMatch ? empMatch[1] : '');
+                    const rawNamePart = originalName.includes('(') ? originalName.split('(')[0].trim() : originalName;
+                    const shortName = formatFirstInitialLast(rawNamePart);
+                    const cleanEmp = a.emp ? String(a.emp).trim() : (empMatch ? empMatch[1].trim() : '');
                     return {
-                        name: cleanName,
+                        name: shortName,
                         emp: cleanEmp,
                         lead: cleanLeadFormat(a.lead)
                     };
@@ -1002,7 +1047,7 @@
 
         function confirmSupervisorName() {
             const nameSel = document.getElementById('active-supervisor-name');
-            currentSupervisorName = nameSel.value;
+            currentSupervisorName = formatFirstInitialLast(nameSel.value);
             document.getElementById('sup-name-modal').style.display = 'none';
             document.getElementById('active-sup-badge').innerText = `Logged in as: ${currentSupervisorName}`;
             switchTab('supervisor');
@@ -1025,18 +1070,14 @@
             updateComputedRange();
         }
 
-        function formatAgentDisplay(ag) {
-            return ag.emp ? `${ag.name} (${ag.emp})` : ag.name;
-        }
-
         function populateAgentDropdown() {
             const select = document.getElementById('agent-name');
             const currentVal = select.value;
-            const sortedAgents = agents.slice().sort((a, b) => a.name.localeCompare(b.name));
+            const sortedAgents = agents.slice().sort((a, b) => formatAgentDisplay(a).localeCompare(formatAgentDisplay(b)));
             select.innerHTML = '<option value="">-- Choose Name --</option>' + sortedAgents.map(ag => {
                 const displayName = formatAgentDisplay(ag);
                 const shortLead = cleanLeadFormat(ag.lead);
-                return `<option value="${displayName}">${displayName} (${shortLead})</option>`;
+                return `<option value="${displayName}">${displayName} • ${shortLead}</option>`;
             }).join('');
             select.value = currentVal;
         }
@@ -1048,7 +1089,7 @@
             let filteredAgents = leadFilter
                 ? agents.filter(a => cleanLeadFormat(a.lead) === leadFilter)
                 : agents;
-            filteredAgents = filteredAgents.slice().sort((a, b) => a.name.localeCompare(b.name));
+            filteredAgents = filteredAgents.slice().sort((a, b) => formatAgentDisplay(a).localeCompare(formatAgentDisplay(b)));
             agentSelect.innerHTML = '<option value="">-- All Agents --</option>' + filteredAgents.map(ag => {
                 const displayName = formatAgentDisplay(ag);
                 return `<option value="${displayName}">${displayName}</option>`;
@@ -1168,7 +1209,6 @@
             ctx.clearRect(0, 0, canvas.width, canvas.height);
         }
 
-        
         function updateComputedRange() {
             const startSlot = document.getElementById('ot-start-time').value;
             const duration = parseFloat(document.getElementById('ot-duration').value) || 1;
@@ -1215,7 +1255,7 @@
 
         function handleAgentSubmit(e) {
             e.preventDefault();
-            const agentName = document.getElementById('agent-name').value;
+            const agentName = cleanNameFormat(document.getElementById('agent-name').value);
             const dateStr = document.getElementById('ot-date').value;
             const startSlot = document.getElementById('ot-start-time').value;
             const duration = parseFloat(document.getElementById('ot-duration').value) || 1;
@@ -1289,7 +1329,7 @@
             container.innerHTML = agentReqs.map(r => {
                 const badgeClass = r.status === 'Approved' ? 'badge-approved' : (r.status === 'Rejected' ? 'badge-rejected' : 'badge-pending');
                 const auditTimeStr = r.actionAt ? ` on ${r.actionAt}` : '';
-                const auditText = r.actionBy ? `<br><small style="color:#0284c7;">Processed by: ${r.actionBy}${auditTimeStr}</small>` : '';
+                const auditText = r.actionBy ? `<br><small style="color:#0284c7;">Processed by: ${cleanLeadFormat(r.actionBy)}${auditTimeStr}</small>` : '';
                 const noteText = r.note ? `<br><small style="color:#475569; margin-top:4px; display:block;"><b>Lead Note:</b> ${r.note}</small>` : '';
                 return `<tr>
                     <td><b>${r.slot}</b> (${r.duration} hrs)<br><small style="color:#64748b;">${r.date}</small></td>
@@ -1298,72 +1338,189 @@
             }).join('');
         }
 
+        function persistAgentsAndSupervisors(nextAgents, extraUpdates = {}) {
+            const seenLeads = new Set(supervisors.map(s => formatFirstInitialLast(s.name)));
+            nextAgents.forEach(a => {
+                const l = cleanLeadFormat(a.lead);
+                if (l && l !== "Unassigned") seenLeads.add(l);
+            });
+
+            const existingMap = new Map(supervisors.map(s => [formatFirstInitialLast(s.name), s]));
+            const nextSupervisors = Array.from(seenLeads).map(leadName => {
+                const prev = existingMap.get(leadName);
+                return {
+                    name: leadName,
+                    emp: prev ? prev.emp : "",
+                    metrics: prev ? !!prev.metrics : true
+                };
+            });
+
+            const updates = {
+                agents: nextAgents,
+                supervisor: nextSupervisors,
+                ...extraUpdates
+            };
+            return db.ref().update(updates);
+        }
+
         function addAgent() {
-            const name = document.getElementById('new-agent-name').value.trim();
+            const rawName = document.getElementById('new-agent-name').value.trim();
             const emp = document.getElementById('new-agent-emp').value.trim();
             const lead = cleanLeadFormat(document.getElementById('new-agent-lead').value);
-            
-            if (!name) { alert("Please enter a valid agent name."); return; }
-            if (agents.some(a => a.name.toLowerCase() === name.toLowerCase())) { alert("Agent already exists."); return; }
-            
-            agents.push({ name, emp, lead });
-            rebuildAgentNameIndex();
-            db.ref('agents').set(agents).then(() => {
+            const shortName = formatFirstInitialLast(rawName);
+
+            if (!shortName) { alert("Please enter a valid agent name."); return; }
+            if (agents.some(a => formatAgentDisplay(a).toLowerCase() === formatAgentDisplay({ name: shortName, emp }).toLowerCase())) {
+                alert("Agent already exists.");
+                return;
+            }
+
+            const nextAgents = [...agents, { name: shortName, emp, lead }];
+            persistAgentsAndSupervisors(nextAgents).then(() => {
                 document.getElementById('new-agent-name').value = '';
                 document.getElementById('new-agent-emp').value = '';
-                renderRoster();
                 alert("Agent added successfully!");
             });
         }
 
-        function deleteAgent(name) {
-            if (confirm(`Are you sure you want to delete ${name}?`)) {
-                agents = agents.filter(a => a.name !== name);
-                rebuildAgentNameIndex();
-                db.ref('agents').set(agents).then(() => {
-                    renderRoster();
-                });
+        function deleteAgent(displayName) {
+            if (confirm(`Are you sure you want to delete ${displayName}?`)) {
+                const nextAgents = agents.filter(a => formatAgentDisplay(a) !== displayName);
+                persistAgentsAndSupervisors(nextAgents);
             }
         }
 
-        function updateAgentEmp(name, newEmp) {
-            const ag = agents.find(a => a.name === name);
-            if (ag) {
-                ag.emp = newEmp.trim();
-                agents = [];
-            }
+        function updateAgentEmp(oldDisplay, newEmp) {
+            const cleanEmp = String(newEmp || '').trim();
+            const updates = {};
+            const nextAgents = agents.map(a => {
+                if (formatAgentDisplay(a) === oldDisplay) {
+                    const updated = { ...a, emp: cleanEmp };
+                    const newDisplay = formatAgentDisplay(updated);
+                    requests.forEach(r => {
+                        if (r.agent === oldDisplay) {
+                            updates[`requests/${r.id}/agent`] = newDisplay;
+                        }
+                    });
+                    return updated;
+                }
+                return a;
+            });
+            persistAgentsAndSupervisors(nextAgents, updates).catch(err => alert("Failed to update Emp No.: " + err.message));
         }
 
-        function updateAgentLead(name, newLead) {
+        function updateAgentLead(displayName, newLead) {
             const cleanedLead = cleanLeadFormat(newLead);
-            const ag = agents.find(a => a.name === name);
-            if (!ag) return;
+            const updates = {};
+            const nextAgents = agents.map(a => {
+                if (formatAgentDisplay(a) === displayName) {
+                    return { ...a, lead: cleanedLead };
+                }
+                return a;
+            });
 
-            ag.lead = cleanedLead;
-            const updates = { agents: agents };
             requests.forEach(r => {
-                if (r.agent && r.agent.startsWith(name)) {
-                    r.lead = cleanedLead;
+                if (r.agent === displayName) {
                     updates[`requests/${r.id}/lead`] = cleanedLead;
                 }
             });
 
-            db.ref().update(updates).catch(error => {
+            persistAgentsAndSupervisors(nextAgents, updates).catch(error => {
                 alert('Failed to update agent lead: ' + error.message);
             });
+        }
+
+        function handleRosterUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+
+                    if (!rows.length) {
+                        alert("No rows found in the uploaded roster Excel file.");
+                        return;
+                    }
+
+                    const parsedAgents = [];
+                    const seenKeys = new Set();
+
+                    rows.forEach(row => {
+                        const keys = Object.keys(row);
+                        const nameKey = keys.find(k => /agent\s*name|name|employee\s*name/i.test(k)) || keys[0];
+                        const leadKey = keys.find(k => /team\s*lead|lead|supervisor/i.test(k));
+                        const empKey = keys.find(k => /emp\s*no|emp|employee\s*id|id/i.test(k));
+
+                        const rawName = nameKey ? String(row[nameKey]).trim() : '';
+                        if (!rawName || /^name$/i.test(rawName)) return;
+
+                        const shortName = formatFirstInitialLast(rawName);
+                        const rawEmp = empKey ? String(row[empKey]).trim() : '';
+                        const cleanEmp = rawEmp.replace(/\.0$/, '');
+                        const rawLead = leadKey ? String(row[leadKey]).trim() : '';
+                        const shortLead = cleanLeadFormat(rawLead) || 'Unassigned';
+
+                        const dedupKey = `${shortName.toLowerCase()}__${cleanEmp.toLowerCase()}`;
+                        if (shortName && !seenKeys.has(dedupKey)) {
+                            seenKeys.add(dedupKey);
+                            parsedAgents.push({
+                                name: shortName,
+                                emp: cleanEmp,
+                                lead: shortLead
+                            });
+                        }
+                    });
+
+                    if (!parsedAgents.length) {
+                        alert("Could not find valid agent names in the roster sheet.");
+                        return;
+                    }
+
+                    // Map existing requests to First L. (Emp No.) and First L. lead
+                    const requestUpdates = {};
+                    requests.forEach(r => {
+                        const cleanedAgent = cleanNameFormat(r.agent);
+                        const matchedRoster = parsedAgents.find(a =>
+                            formatAgentDisplay(a).toLowerCase() === cleanedAgent.toLowerCase() ||
+                            a.name.toLowerCase() === formatFirstInitialLast(r.agent).toLowerCase()
+                        );
+                        const finalAgent = matchedRoster ? formatAgentDisplay(matchedRoster) : cleanedAgent;
+                        const finalLead = matchedRoster ? matchedRoster.lead : cleanLeadFormat(r.lead);
+                        requestUpdates[`requests/${r.id}/agent`] = finalAgent;
+                        requestUpdates[`requests/${r.id}/lead`] = finalLead;
+                    });
+
+                    persistAgentsAndSupervisors(parsedAgents, requestUpdates).then(() => {
+                        event.target.value = '';
+                        alert(`Roster uploaded! Loaded ${parsedAgents.length} agents formatted as First L. with Emp No.`);
+                    }).catch(err => {
+                        alert("Failed to save roster: " + err.message);
+                    });
+                } catch (err) {
+                    alert("Could not parse Excel roster file: " + err.message);
+                }
+            };
+            reader.readAsArrayBuffer(file);
         }
 
         function renderRoster() {
             const tbody = document.getElementById('roster-tbody');
             const leads = getLeadNames();
-            tbody.innerHTML = agents.slice().sort((a, b) => a.name.localeCompare(b.name)).map(ag => {
+            tbody.innerHTML = agents.slice().sort((a, b) => formatAgentDisplay(a).localeCompare(formatAgentDisplay(b))).map(ag => {
+                const displayName = formatAgentDisplay(ag);
+                const shortName = formatFirstInitialLast(ag.name);
                 const lead = cleanLeadFormat(ag.lead);
                 const leadOptions = leads.map(option => `<option value="${option}" ${lead === option ? 'selected' : ''}>${option}</option>`).join('');
                 return `<tr>
-                    <td><b>${ag.name}</b></td>
-                    <td><input type="text" value="${ag.emp || ''}" onchange="updateAgentEmp('${ag.name}', this.value)" style="padding: 4px; font-size:0.8rem; width: 90px;" placeholder="Emp No."></td>
-                    <td><select onchange="updateAgentLead('${ag.name}', this.value)" style="padding: 4px; font-size:0.8rem;">${leadOptions}</select></td>
-                    <td style="text-align: right;"><button class="btn btn-danger" style="padding: 0.2rem 0.5rem; font-size:0.75rem; width: auto;" onclick="deleteAgent('${ag.name}')">Delete</button></td>
+                    <td><b>${shortName}</b></td>
+                    <td><input type="text" value="${ag.emp || ''}" onchange="updateAgentEmp('${displayName.replace(/'/g, "\\'")}', this.value)" style="padding: 4px; font-size:0.8rem; width: 95px;" placeholder="Emp No."></td>
+                    <td><select onchange="updateAgentLead('${displayName.replace(/'/g, "\\'")}', this.value)" style="padding: 4px; font-size:0.8rem;">${leadOptions}</select></td>
+                    <td style="text-align: right;"><button class="btn btn-danger" style="padding: 0.2rem 0.5rem; font-size:0.75rem; width: auto;" onclick="deleteAgent('${displayName.replace(/'/g, "\\'")}')">Delete</button></td>
                 </tr>`;
             }).join('');
         }
@@ -1376,7 +1533,7 @@
             
             db.ref('requests/' + id).update({
                 status: newStatus,
-                actionBy: currentSupervisorName,
+                actionBy: cleanLeadFormat(currentSupervisorName),
                 actionAt: actionTimestampStr,
                 note: noteVal
             });
@@ -1458,8 +1615,10 @@
             const req = requests.find(r => r.id === id);
             if (!req) return;
 
-            const subject = encodeURIComponent(`Overtime Confirmation - ${req.agent} (${req.date})`);
-            const body = encodeURIComponent(`Hi ${req.agent},\n\nYour Overtime request for ${req.slot} on ${req.date} has been ${req.status} by ${req.actionBy || currentSupervisorName}.\nTeam Lead Note: ${req.note || 'None'}\n\nSTRICT COMPANY POLICY:\nNo cancellation of Overtime is allowed unless there is a valid emergency.\n\nBest regards,\nPetro Operations Management`);
+            const agentShort = cleanNameFormat(req.agent);
+            const leadShort = cleanLeadFormat(req.actionBy || currentSupervisorName);
+            const subject = encodeURIComponent(`Overtime Confirmation - ${agentShort} (${req.date})`);
+            const body = encodeURIComponent(`Hi ${agentShort},\n\nYour Overtime request for ${req.slot} on ${req.date} has been ${req.status} by ${leadShort}.\nTeam Lead Note: ${req.note || 'None'}\n\nSTRICT COMPANY POLICY:\nNo cancellation of Overtime is allowed unless there is a valid emergency.\n\nBest regards,\nPetro Operations Management`);
 
             window.location.href = `mailto:agent@company.com?subject=${subject}&body=${body}`;
         }
@@ -1481,7 +1640,7 @@
                 const reqId = parseInt(cb.value);
                 const req = requests.find(r => r.id === reqId);
                 if (req) {
-                    summaryText += `- ${req.agent} (${req.lead}): ${req.slot} on ${req.date} [Status: ${req.status}] by ${req.actionBy || 'Pending'} | Note: ${req.note || 'None'}\n`;
+                    summaryText += `- ${cleanNameFormat(req.agent)} (${cleanLeadFormat(req.lead)}): ${req.slot} on ${req.date} [Status: ${req.status}] by ${req.actionBy ? cleanLeadFormat(req.actionBy) : 'Pending'} | Note: ${req.note || 'None'}\n`;
                 }
             });
 
@@ -1568,10 +1727,10 @@
                 : 'All Dates';
             const statusLabel = statusFilter || 'All Statuses';
 
-            // Compute daily totals per agent for "Computed OT per Day"
             const agentDailyTotals = {};
             exportReqs.forEach(r => {
-                const key = `${r.agent || ''}__${r.date || ''}`;
+                const agentShort = cleanNameFormat(r.agent || '');
+                const key = `${agentShort}__${r.date || ''}`;
                 agentDailyTotals[key] = (agentDailyTotals[key] || 0) + (parseFloat(r.duration) || 0);
             });
 
@@ -1652,7 +1811,7 @@
                     <table>
                         <thead>
                             <tr>
-                                <th>Agent's Name</th>
+                                <th>Agent Name & Emp No.</th>
                                 <th>Team Lead</th>
                                 <th>Date</th>
                                 <th>Computed OT Time</th>
@@ -1667,25 +1826,27 @@
             `;
 
             exportReqs.forEach(r => {
+                const agentShort = cleanNameFormat(r.agent || '');
+                const leadShort = cleanLeadFormat(r.lead || '');
                 const cleanSlot = (r.slot || '').replace(/–/g, '-').replace(/—/g, '-');
                 const dur = parseFloat(r.duration) || 0;
-                const dayTotal = agentDailyTotals[`${r.agent || ''}__${r.date || ''}`] || dur;
+                const dayTotal = agentDailyTotals[`${agentShort}__${r.date || ''}`] || dur;
                 const slotWithHrs = `${cleanSlot} (${dur} hrs)`;
                 const perDayText = dayTotal !== dur ? `${dur} hrs (Day Total: ${dayTotal} hrs)` : `${dur} hrs`;
 
                 let auditHistory = 'Pending Review';
                 if (r.status === 'Approved' || r.status === 'Rejected') {
-                    const who = r.actionBy || 'Supervisor';
+                    const who = r.actionBy ? cleanLeadFormat(r.actionBy) : 'Supervisor';
                     const when = r.actionAt ? ` on ${r.actionAt}` : '';
                     auditHistory = `${r.status} by ${who}${when}`;
                 } else if (r.actionBy) {
-                    auditHistory = `Updated by ${r.actionBy}${r.actionAt ? ` on ${r.actionAt}` : ''}`;
+                    auditHistory = `Updated by ${cleanLeadFormat(r.actionBy)}${r.actionAt ? ` on ${r.actionAt}` : ''}`;
                 }
 
                 html += `
                     <tr>
-                        <td><b>${r.agent || ''}</b></td>
-                        <td>${cleanLeadFormat(r.lead) || ''}</td>
+                        <td><b>${agentShort}</b></td>
+                        <td>${leadShort}</td>
                         <td>${r.date || ''}</td>
                         <td>${slotWithHrs}</td>
                         <td>${perDayText}</td>
@@ -1735,7 +1896,7 @@
             filteredReqs.sort((a, b) => a.id - b.id);
 
             if (filterLead) filteredReqs = filteredReqs.filter(r => cleanLeadFormat(r.lead) === filterLead);
-            if (filterAgent) filteredReqs = filteredReqs.filter(r => r.agent === filterAgent);
+            if (filterAgent) filteredReqs = filteredReqs.filter(r => cleanNameFormat(r.agent) === filterAgent);
             if (filterStatus) filteredReqs = filteredReqs.filter(r => r.status === filterStatus);
 
             if (filterSupMode === 'specific-day') {
@@ -1794,10 +1955,10 @@
                     ? `<img src="${r.signatureData}" loading="lazy" decoding="async" style="max-height:30px; border:1px solid #e2e8f0; background:#fff; border-radius:4px;" alt="Signature"/>`
                     : '<span style="font-style:italic; color:#64748b;">No signature</span>';
                 const auditTimeStr = r.actionAt ? ` (${r.actionAt})` : '';
-                const auditHtml = r.actionBy ? `<br><small style="color:#0284c7; font-weight:600;">By: ${r.actionBy}${auditTimeStr}</small>` : '';
+                const auditHtml = r.actionBy ? `<br><small style="color:#0284c7; font-weight:600;">By: ${cleanLeadFormat(r.actionBy)}${auditTimeStr}</small>` : '';
                 return `<tr>
                     <td><input type="checkbox" class="row-checkbox" value="${r.id}"></td>
-                    <td><b>${r.agent}</b></td>
+                    <td><b>${cleanNameFormat(r.agent)}</b></td>
                     <td><b>${cleanLeadFormat(r.lead)}</b></td>
                     <td>${r.date}</td>
                     <td><span id="slot_display_${r.id}"><b>${r.slot}</b> (${r.duration} hrs)</span></td>
@@ -1834,7 +1995,7 @@
         }
 
         function confirmKioskUploaderName() {
-            currentKioskUploaderName = document.getElementById('kiosk-uploader-name').value;
+            currentKioskUploaderName = formatFirstInitialLast(document.getElementById('kiosk-uploader-name').value);
             document.getElementById('kiosk-name-modal').style.display = 'none';
             document.getElementById('kiosk-uploader-display').innerText = currentKioskUploaderName;
             document.getElementById('kiosk-file-input').value = '';
@@ -1867,7 +2028,7 @@
                         return;
                     }
 
-                    const uploadedBy = currentKioskUploaderName;
+                    const uploadedBy = formatFirstInitialLast(currentKioskUploaderName);
                     const uploadedAt = new Date().toLocaleString();
                     const payload = { categories, uploadedBy, uploadedAt, fileName: file.name };
 
@@ -1924,7 +2085,7 @@
                         const raw = (cell && cell.v != null) ? String(cell.v).trim() : '';
                         shifts.push({ text: raw, color: classifyKioskShiftColor(cell, raw) });
                     }
-                    currentCat.agents.push({ name: String(valA).trim(), shifts });
+                    currentCat.agents.push({ name: cleanNameFormat(String(valA).trim()), shifts });
                 }
             }
             return categories;
@@ -2005,7 +2166,8 @@
             const categoryFilter = document.getElementById('kiosk-category-filter').value;
 
             const referenceDates = kioskScheduleData.categories[0].dates || [];
-            weekLabel.innerHTML = `Week of <b>${referenceDates[0] || ''}</b> to <b>${referenceDates[6] || ''}</b> &nbsp;•&nbsp; Uploaded by <b>${kioskScheduleData.uploadedBy || 'N/A'}</b> on ${kioskScheduleData.uploadedAt || 'N/A'}`;
+            const uploaderShort = cleanLeadFormat(kioskScheduleData.uploadedBy || 'N/A');
+            weekLabel.innerHTML = `Week of <b>${referenceDates[0] || ''}</b> to <b>${referenceDates[6] || ''}</b> &nbsp;•&nbsp; Uploaded by <b>${uploaderShort}</b> on ${kioskScheduleData.uploadedAt || 'N/A'}`;
 
             thead.innerHTML = `
                 <tr>
@@ -2022,7 +2184,8 @@
                 if (categoryFilter && cat.category !== categoryFilter) return;
 
                 cat.agents.forEach(ag => {
-                    if (searchTerm && !ag.name.toLowerCase().includes(searchTerm)) return;
+                    const shortAgentName = cleanNameFormat(ag.name);
+                    if (searchTerm && !shortAgentName.toLowerCase().includes(searchTerm)) return;
                     matchCount++;
 
                     const workingAllWeek = ag.shifts.length === 7 && ag.shifts.every(s => s.color !== 'off');
@@ -2031,7 +2194,7 @@
                     rowHtmlParts.push(`
                         <tr>
                             <td>${cat.category}</td>
-                            <td><b>${ag.name}</b>${streakBadge}</td>
+                            <td><b>${shortAgentName}</b>${streakBadge}</td>
                             ${ag.shifts.map(s => `<td><span class="kiosk-cell ${s.color}">${s.text || 'OFF'}</span></td>`).join('')}
                         </tr>
                     `);
@@ -2056,7 +2219,7 @@
             const sorted = [...kioskHistoryData].reverse();
             container.innerHTML = sorted.map(h => `
                 <div class="kiosk-upload-history-item">
-                    📤 <b>${h.fileName || 'schedule.xlsx'}</b> uploaded by <b>${h.uploadedBy || 'Unknown'}</b> on ${h.uploadedAt || 'N/A'}
+                    📤 <b>${h.fileName || 'schedule.xlsx'}</b> uploaded by <b>${cleanLeadFormat(h.uploadedBy || 'Unknown')}</b> on ${h.uploadedAt || 'N/A'}
                 </div>
             `).join('');
         }
