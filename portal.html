@@ -261,6 +261,27 @@
             flex-wrap: wrap;
             gap: 0.75rem;
         }
+        .weekly-filter-bar {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+            gap: 0.75rem;
+            align-items: end;
+            background: #f8fafc;
+            border: 1px solid var(--border-color);
+            border-radius: 10px;
+            padding: 0.75rem 0.9rem;
+            margin-top: 0.75rem;
+        }
+        .weekly-filter-bar label {
+            margin-bottom: 0.25rem;
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: #475569;
+        }
+        .weekly-filter-bar select {
+            padding: 0.45rem 0.6rem;
+            font-size: 0.83rem;
+        }
         .weekly-toggle-group {
             display: inline-flex;
             background: #f1f5f9;
@@ -756,6 +777,31 @@
                         </div>
                     </div>
                 </div>
+
+                <div class="weekly-filter-bar">
+                    <div>
+                        <label for="weekly-filter-lead">Per Team Lead</label>
+                        <select id="weekly-filter-lead" onchange="handleWeeklyLeadChange()">
+                            <option value="">-- All Team Leads --</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="weekly-filter-agent">Agents Under Team Lead</label>
+                        <select id="weekly-filter-agent" onchange="handleWeeklyAgentChange()">
+                            <option value="">-- All Agents --</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="weekly-filter-week">Week Date (Sun – Sat)</label>
+                        <select id="weekly-filter-week" onchange="renderWeeklyAccumulationTable()">
+                            <option value="">-- All Weeks --</option>
+                        </select>
+                    </div>
+                    <div style="display:flex; gap:6px;">
+                        <button type="button" class="btn-secondary" style="padding:0.45rem 0.75rem; background:#e2e8f0; color:#334155; font-weight:600; width:100%;" onclick="resetWeeklyFilters()">Reset</button>
+                    </div>
+                </div>
+
                 <div class="table-responsive" style="margin-top:0.75rem; max-height: 320px;">
                     <table>
                         <thead id="weekly-summary-thead"></thead>
@@ -993,6 +1039,7 @@
             fill('kiosk-uploader-name', shortList);
             fill('new-agent-lead', shortList);
             fill('filter-lead', '<option value="">-- All Leads --</option>' + shortList);
+            fill('weekly-filter-lead', '<option value="">-- All Team Leads --</option>' + shortList);
         }
 
         db.ref('supervisor').on('value', (snapshot) => {
@@ -1003,6 +1050,7 @@
                 metrics: !!x.metrics
             })) : [];
             populateSupervisorDropdowns();
+            populateWeeklyCardFilterOptions();
             if (document.getElementById('panel-supervisor').classList.contains('active')) {
                 renderSupervisorDashboard();
             }
@@ -1017,6 +1065,7 @@
                 actionBy: cleanLeadFormat(r.actionBy)
             })) : [];
 
+            populateWeeklyCardFilterOptions();
             if (document.getElementById('panel-supervisor').classList.contains('active')) {
                 populateWeeklyDropdown();
                 renderSupervisorDashboard();
@@ -1045,6 +1094,7 @@
                 agents = [];
             }
 
+            populateWeeklyCardFilterOptions();
             if (document.getElementById('panel-agent').classList.contains('active')) {
                 populateAgentDropdown();
                 renderAgentTracker();
@@ -1101,6 +1151,7 @@
                 document.getElementById('btn-supervisor').classList.add('active');
                 updateAgentFilterDropdown();
                 populateWeeklyDropdown();
+                populateWeeklyCardFilterOptions();
                 renderSupervisorDashboard();
             }
         }
@@ -1164,6 +1215,7 @@
             populateAgentDropdown();
             updateAgentFilterDropdown();
             populateWeeklyDropdown();
+            populateWeeklyCardFilterOptions();
             updateComputedRange();
         }
 
@@ -1211,6 +1263,106 @@
                 end: fmtIso(sat),
                 label
             };
+        }
+
+        function populateWeeklyCardFilterOptions() {
+            const leadSel = document.getElementById('weekly-filter-lead');
+            const agentSel = document.getElementById('weekly-filter-agent');
+            const weekSel = document.getElementById('weekly-filter-week');
+            if (!leadSel || !agentSel || !weekSel) return;
+
+            const prevLead = leadSel.value;
+            const prevAgent = agentSel.value;
+            const prevWeek = weekSel.value;
+
+            // Populate Team Leads
+            const leadSet = new Set(getLeadNames(true));
+            agents.forEach(a => {
+                const l = cleanLeadFormat(a.lead);
+                if (l && l !== 'Unassigned') leadSet.add(l);
+            });
+            requests.forEach(r => {
+                const l = cleanLeadFormat(r.lead);
+                if (l && l !== 'Unassigned') leadSet.add(l);
+            });
+            const sortedLeads = Array.from(leadSet).sort((a, b) => a.localeCompare(b));
+            leadSel.innerHTML = '<option value="">-- All Team Leads --</option>' + sortedLeads.map(l => `<option value="${l}">${l}</option>`).join('');
+            if (prevLead && sortedLeads.includes(prevLead)) {
+                leadSel.value = prevLead;
+            } else {
+                leadSel.value = '';
+            }
+
+            // Populate Agents under selected Team Lead
+            const activeLead = leadSel.value;
+            const agentMap = new Map();
+            agents.forEach(a => {
+                const disp = formatAgentDisplay(a);
+                const lead = cleanLeadFormat(a.lead);
+                if (!disp) return;
+                if (activeLead && lead !== activeLead) return;
+                agentMap.set(disp, disp);
+            });
+            requests.forEach(r => {
+                const disp = cleanNameFormat(r.agent);
+                const lead = cleanLeadFormat(r.lead);
+                if (!disp) return;
+                if (activeLead && lead !== activeLead) return;
+                if (!agentMap.has(disp)) agentMap.set(disp, disp);
+            });
+            const sortedAgents = Array.from(agentMap.values()).sort((a, b) => a.localeCompare(b));
+            agentSel.innerHTML = '<option value="">-- All Agents --</option>' + sortedAgents.map(ag => `<option value="${ag}">${ag}</option>`).join('');
+            if (prevAgent && sortedAgents.includes(prevAgent)) {
+                agentSel.value = prevAgent;
+            } else {
+                agentSel.value = '';
+            }
+
+            // Populate Week Date ranges (Sun - Sat)
+            const weekMap = new Map();
+            requests.forEach(r => {
+                if (!r.date) return;
+                const wb = getWeekBoundsForDateStr(r.date);
+                if (!weekMap.has(wb.key)) weekMap.set(wb.key, wb);
+            });
+            const sortedWeeks = Array.from(weekMap.values()).sort((a, b) => a.start.localeCompare(b.start));
+            weekSel.innerHTML = '<option value="">-- All Weeks --</option>' + sortedWeeks.map(w => `<option value="${w.key}">${w.label} (${w.start})</option>`).join('');
+            if (prevWeek && weekMap.has(prevWeek)) {
+                weekSel.value = prevWeek;
+            } else {
+                weekSel.value = '';
+            }
+        }
+
+        function handleWeeklyLeadChange() {
+            const leadVal = document.getElementById('weekly-filter-lead').value;
+            populateWeeklyCardFilterOptions();
+            if (leadVal && weeklySummaryView === 'team') {
+                setWeeklySummaryView('agent');
+                return;
+            }
+            renderWeeklyAccumulationTable();
+        }
+
+        function handleWeeklyAgentChange() {
+            const agentVal = document.getElementById('weekly-filter-agent').value;
+            if (agentVal && weeklySummaryView !== 'agent') {
+                weeklySummaryView = 'agent';
+                document.getElementById('btn-weekly-team').classList.remove('active');
+                document.getElementById('btn-weekly-agent').classList.add('active');
+            }
+            renderWeeklyAccumulationTable();
+        }
+
+        function resetWeeklyFilters() {
+            const leadSel = document.getElementById('weekly-filter-lead');
+            const agentSel = document.getElementById('weekly-filter-agent');
+            const weekSel = document.getElementById('weekly-filter-week');
+            if (leadSel) leadSel.value = '';
+            if (weekSel) weekSel.value = '';
+            populateWeeklyCardFilterOptions();
+            if (agentSel) agentSel.value = '';
+            renderWeeklyAccumulationTable();
         }
 
         function populateWeeklyDropdown() {
@@ -1266,10 +1418,15 @@
             const subtitle = document.getElementById('weekly-summary-subtitle');
             if (!thead || !tbody) return;
 
-            const filterLead = document.getElementById('filter-lead').value;
-            const filterAgent = document.getElementById('filter-agent-sup').value;
             const filterStatus = document.getElementById('filter-status').value;
             const targetStatus = filterStatus || 'Approved';
+
+            const weeklyLeadFilter = document.getElementById('weekly-filter-lead') ? document.getElementById('weekly-filter-lead').value : '';
+            const weeklyAgentFilter = document.getElementById('weekly-filter-agent') ? document.getElementById('weekly-filter-agent').value : '';
+            const weeklyWeekFilter = document.getElementById('weekly-filter-week') ? document.getElementById('weekly-filter-week').value : '';
+
+            const effectiveLead = weeklyLeadFilter || document.getElementById('filter-lead').value;
+            const effectiveAgent = weeklyAgentFilter || document.getElementById('filter-agent-sup').value;
 
             subtitle.innerText = `${targetStatus} overtime hours accumulated per calendar week (Sun – Sat).`;
 
@@ -1281,20 +1438,23 @@
                 if (!weekMap.has(wb.key)) weekMap.set(wb.key, wb);
             });
 
-            const weeks = Array.from(weekMap.values()).sort((a, b) => a.start.localeCompare(b.start));
+            let weeks = Array.from(weekMap.values()).sort((a, b) => a.start.localeCompare(b.start));
+            if (weeklyWeekFilter) {
+                weeks = weeks.filter(w => w.key === weeklyWeekFilter);
+            }
 
             if (weeks.length === 0) {
                 thead.innerHTML = '';
-                tbody.innerHTML = '<tr><td style="text-align:center; color:#64748b;">No overtime records available yet.</td></tr>';
+                tbody.innerHTML = '<tr><td style="text-align:center; color:#64748b;">No overtime records available for the selected week.</td></tr>';
                 return;
             }
 
-            // Filter relevant requests by status, lead, and agent
             const relevantReqs = requests.filter(r => {
                 if (!r.date) return false;
                 if ((r.status || 'Pending') !== targetStatus) return false;
-                if (filterLead && cleanLeadFormat(r.lead) !== filterLead) return false;
-                if (filterAgent && cleanNameFormat(r.agent) !== filterAgent) return false;
+                if (effectiveLead && cleanLeadFormat(r.lead) !== effectiveLead) return false;
+                if (effectiveAgent && cleanNameFormat(r.agent) !== effectiveAgent) return false;
+                if (weeklyWeekFilter && getWeekBoundsForDateStr(r.date).key !== weeklyWeekFilter) return false;
                 return true;
             });
 
@@ -1313,7 +1473,7 @@
                     if (l) leadSet.add(l);
                 });
                 let leadsToShow = Array.from(leadSet);
-                if (filterLead) leadsToShow = leadsToShow.filter(l => l === filterLead);
+                if (effectiveLead) leadsToShow = leadsToShow.filter(l => l === effectiveLead);
 
                 thead.innerHTML = `
                     <tr>
@@ -1362,13 +1522,15 @@
                 agents.forEach(a => {
                     const disp = formatAgentDisplay(a);
                     const lead = cleanLeadFormat(a.lead);
-                    if (filterLead && lead !== filterLead) return;
-                    if (filterAgent && disp !== filterAgent) return;
+                    if (effectiveLead && lead !== effectiveLead) return;
+                    if (effectiveAgent && disp !== effectiveAgent) return;
                     agentMap.set(disp, { agent: disp, lead });
                 });
                 relevantReqs.forEach(r => {
                     const disp = cleanNameFormat(r.agent);
                     const lead = cleanLeadFormat(r.lead);
+                    if (effectiveLead && lead !== effectiveLead) return;
+                    if (effectiveAgent && disp !== effectiveAgent) return;
                     if (!agentMap.has(disp)) {
                         agentMap.set(disp, { agent: disp, lead });
                     }
