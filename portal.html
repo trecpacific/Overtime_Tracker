@@ -245,6 +245,78 @@
         .metric-card h4 { margin: 0 0 4px 0; font-size: 0.75rem; color: #64748b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
         .metric-card .value { font-size: 1.25rem; font-weight: 700; color: #0f172a; }
 
+        /* Weekly Accumulation Card */
+        .weekly-summary-card {
+            background: #ffffff;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 1rem 1.25rem;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+        }
+        .weekly-summary-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+        }
+        .weekly-toggle-group {
+            display: inline-flex;
+            background: #f1f5f9;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 2px;
+            gap: 2px;
+        }
+        .weekly-toggle-btn {
+            background: transparent;
+            border: none;
+            color: #475569;
+            padding: 0.35rem 0.75rem;
+            border-radius: 6px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .weekly-toggle-btn.active {
+            background: var(--primary);
+            color: #ffffff;
+        }
+        .sticky-col {
+            position: sticky;
+            left: 0;
+            background: #ffffff;
+            z-index: 2;
+            border-right: 1px solid var(--border-color);
+        }
+        thead .sticky-col {
+            background: #f8fafc;
+            z-index: 3;
+        }
+        tr.summary-total-row td {
+            background: #f1f5f9;
+            font-weight: 700;
+            color: #0f172a;
+        }
+        tr.summary-total-row td.sticky-col {
+            background: #f1f5f9;
+        }
+        .ot-hrs-pill {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 9999px;
+            background: #eef2ff;
+            color: #3730a3;
+            font-weight: 600;
+            font-size: 0.78rem;
+        }
+        .ot-hrs-zero {
+            color: #94a3b8;
+            font-size: 0.78rem;
+        }
+
         /* Scrollable table container for mobile friendliness */
         .table-responsive {
             width: 100%;
@@ -670,6 +742,28 @@
                 <!-- Dynamically populated -->
             </div>
 
+            <!-- WEEKLY ACCUMULATED OVERTIME PER TEAM & AGENT -->
+            <div class="weekly-summary-card">
+                <div class="weekly-summary-header">
+                    <div>
+                        <h3 style="margin:0 0 2px 0; font-size:1rem;">📊 Weekly Accumulated Overtime (Sun – Sat)</h3>
+                        <p style="margin:0; font-size:0.78rem; color:#64748b;" id="weekly-summary-subtitle">Approved overtime hours accumulated per calendar week.</p>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <div class="weekly-toggle-group">
+                            <button type="button" class="weekly-toggle-btn active" id="btn-weekly-team" onclick="setWeeklySummaryView('team')">Per Team Lead</button>
+                            <button type="button" class="weekly-toggle-btn" id="btn-weekly-agent" onclick="setWeeklySummaryView('agent')">Per Agent</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="table-responsive" style="margin-top:0.75rem; max-height: 320px;">
+                    <table>
+                        <thead id="weekly-summary-thead"></thead>
+                        <tbody id="weekly-summary-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+
             <div class="form-group" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; align-items: center; margin-bottom: 1.25rem; background: #f8fafc; padding: 1rem; border-radius: 12px; border: 1px solid var(--border-color);">
                 <div>
                     <label for="filter-lead">Team Lead</label>
@@ -808,11 +902,10 @@
         const timeSlots = ["12am–1am", "12:30am–1:30am", "1am–2am", "1:30am–2:30am", "2am–3am", "2:30am–3:30am", "3am–4am", "3:30am–4:30am", "4am–5am", "4:30am–5:30am", "5am–6am", "5:30am–6:30am", "6am–7am", "6:30am–7:30am", "7am–8am", "7:30am–8:30am", "8am–9am", "8:30am–9:30am", "9am–10am", "9:30am–10:30am", "10am–11am", "10:30am–11:30am", "11am–12pm", "11:30am–12:30pm", "12pm–1pm", "12:30pm–1:30pm", "1pm–2pm", "1:30pm–2:30pm", "2pm–3pm", "2:30pm–3:30pm", "3pm–4pm", "3:30pm–4:30pm", "4pm–5pm", "4:30pm–5:30pm", "5pm–6pm", "5:30pm–6:30pm", "6pm–7pm", "6:30pm–7:30pm", "7pm–8pm", "7:30pm–8:30pm", "8pm–9pm", "8:30pm–9:30pm", "9pm–10pm", "9:30pm–10:30pm", "10pm–11pm", "10:30pm–11:30pm", "11pm–12am", "11:30pm–12:30am"];
 
         let agents = []; // Loaded from Firebase (/agents) - formatted as First L. + Emp No.
-
         let requests = [];
         let currentSupervisorName = "";
+        let weeklySummaryView = "team"; // 'team' or 'agent'
 
-        // Converts any full or partial name into "First L." (first name(s) + first letter of surname)
         function formatFirstInitialLast(rawName) {
             if (!rawName) return "";
             const stripped = String(rawName).replace(/\([^)]*\)/g, "").trim();
@@ -910,6 +1003,9 @@
                 metrics: !!x.metrics
             })) : [];
             populateSupervisorDropdowns();
+            if (document.getElementById('panel-supervisor').classList.contains('active')) {
+                renderSupervisorDashboard();
+            }
         });
 
         db.ref('requests').on('value', (snapshot) => {
@@ -955,6 +1051,7 @@
             }
             if (document.getElementById('panel-supervisor').classList.contains('active')) {
                 updateAgentFilterDropdown();
+                renderSupervisorDashboard();
             }
             if (document.getElementById('settings-modal').style.display === 'flex') {
                 renderRoster();
@@ -1097,6 +1194,25 @@
             agentSelect.value = currentAgent;
         }
 
+        function getWeekBoundsForDateStr(isoDateStr) {
+            const d = new Date(isoDateStr + 'T00:00:00');
+            const sun = new Date(d);
+            sun.setDate(d.getDate() - d.getDay());
+            const sat = new Date(sun);
+            sat.setDate(sun.getDate() + 6);
+            const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+            const fmtIso = dt => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+            const label = sun.getMonth() === sat.getMonth()
+                ? `${months[sun.getMonth()]} ${sun.getDate()} – ${sat.getDate()}`
+                : `${months[sun.getMonth()]} ${sun.getDate()} – ${months[sat.getMonth()]} ${sat.getDate()}`;
+            return {
+                key: `${fmtIso(sun)}_${fmtIso(sat)}`,
+                start: fmtIso(sun),
+                end: fmtIso(sat),
+                label
+            };
+        }
+
         function populateWeeklyDropdown() {
             const weekSelect = document.getElementById('filter-sup-week-select');
             const currentSelection = weekSelect.value;
@@ -1135,6 +1251,181 @@
 
             weekSelect.innerHTML = options.join('');
             weekSelect.value = currentSelection;
+        }
+
+        function setWeeklySummaryView(viewMode) {
+            weeklySummaryView = viewMode;
+            document.getElementById('btn-weekly-team').classList.toggle('active', viewMode === 'team');
+            document.getElementById('btn-weekly-agent').classList.toggle('active', viewMode === 'agent');
+            renderWeeklyAccumulationTable();
+        }
+
+        function renderWeeklyAccumulationTable() {
+            const thead = document.getElementById('weekly-summary-thead');
+            const tbody = document.getElementById('weekly-summary-tbody');
+            const subtitle = document.getElementById('weekly-summary-subtitle');
+            if (!thead || !tbody) return;
+
+            const filterLead = document.getElementById('filter-lead').value;
+            const filterAgent = document.getElementById('filter-agent-sup').value;
+            const filterStatus = document.getElementById('filter-status').value;
+            const targetStatus = filterStatus || 'Approved';
+
+            subtitle.innerText = `${targetStatus} overtime hours accumulated per calendar week (Sun – Sat).`;
+
+            // Collect all distinct Sun–Sat weeks across requests
+            const weekMap = new Map();
+            requests.forEach(r => {
+                if (!r.date) return;
+                const wb = getWeekBoundsForDateStr(r.date);
+                if (!weekMap.has(wb.key)) weekMap.set(wb.key, wb);
+            });
+
+            const weeks = Array.from(weekMap.values()).sort((a, b) => a.start.localeCompare(b.start));
+
+            if (weeks.length === 0) {
+                thead.innerHTML = '';
+                tbody.innerHTML = '<tr><td style="text-align:center; color:#64748b;">No overtime records available yet.</td></tr>';
+                return;
+            }
+
+            // Filter relevant requests by status, lead, and agent
+            const relevantReqs = requests.filter(r => {
+                if (!r.date) return false;
+                if ((r.status || 'Pending') !== targetStatus) return false;
+                if (filterLead && cleanLeadFormat(r.lead) !== filterLead) return false;
+                if (filterAgent && cleanNameFormat(r.agent) !== filterAgent) return false;
+                return true;
+            });
+
+            const formatHrsCell = (val) => {
+                const rounded = Math.round(val * 100) / 100;
+                return rounded > 0
+                    ? `<span class="ot-hrs-pill">${rounded} hrs</span>`
+                    : `<span class="ot-hrs-zero">0 hrs</span>`;
+            };
+
+            if (weeklySummaryView === 'team') {
+                const baseLeads = getLeadNames(true);
+                const leadSet = new Set(baseLeads);
+                relevantReqs.forEach(r => {
+                    const l = cleanLeadFormat(r.lead);
+                    if (l) leadSet.add(l);
+                });
+                let leadsToShow = Array.from(leadSet);
+                if (filterLead) leadsToShow = leadsToShow.filter(l => l === filterLead);
+
+                thead.innerHTML = `
+                    <tr>
+                        <th class="sticky-col">Team Lead</th>
+                        ${weeks.map(w => `<th style="text-align:center;">Week<br><small style="font-weight:500; color:#64748b;">${w.label}</small></th>`).join('')}
+                        <th style="text-align:center;">Total ${targetStatus}</th>
+                    </tr>
+                `;
+
+                const colTotals = Object.fromEntries(weeks.map(w => [w.key, 0]));
+                let grandTotal = 0;
+
+                const rowsHtml = leadsToShow.map(lead => {
+                    let rowTotal = 0;
+                    const weekCells = weeks.map(w => {
+                        const hrs = relevantReqs
+                            .filter(r => cleanLeadFormat(r.lead) === lead && getWeekBoundsForDateStr(r.date).key === w.key)
+                            .reduce((sum, r) => sum + (parseFloat(r.duration) || 0), 0);
+                        rowTotal += hrs;
+                        colTotals[w.key] += hrs;
+                        return `<td style="text-align:center;">${formatHrsCell(hrs)}</td>`;
+                    }).join('');
+                    grandTotal += rowTotal;
+
+                    return `
+                        <tr>
+                            <td class="sticky-col"><b>${lead}</b></td>
+                            ${weekCells}
+                            <td style="text-align:center;"><b>${Math.round(rowTotal * 100) / 100} hrs</b></td>
+                        </tr>
+                    `;
+                }).join('');
+
+                const totalRowHtml = `
+                    <tr class="summary-total-row">
+                        <td class="sticky-col">Grand Total</td>
+                        ${weeks.map(w => `<td style="text-align:center;">${Math.round(colTotals[w.key] * 100) / 100} hrs</td>`).join('')}
+                        <td style="text-align:center;">${Math.round(grandTotal * 100) / 100} hrs</td>
+                    </tr>
+                `;
+
+                tbody.innerHTML = rowsHtml + totalRowHtml;
+            } else {
+                // Per Agent View
+                const agentMap = new Map();
+                agents.forEach(a => {
+                    const disp = formatAgentDisplay(a);
+                    const lead = cleanLeadFormat(a.lead);
+                    if (filterLead && lead !== filterLead) return;
+                    if (filterAgent && disp !== filterAgent) return;
+                    agentMap.set(disp, { agent: disp, lead });
+                });
+                relevantReqs.forEach(r => {
+                    const disp = cleanNameFormat(r.agent);
+                    const lead = cleanLeadFormat(r.lead);
+                    if (!agentMap.has(disp)) {
+                        agentMap.set(disp, { agent: disp, lead });
+                    }
+                });
+
+                const agentRows = Array.from(agentMap.values()).sort((a, b) => a.agent.localeCompare(b.agent));
+
+                thead.innerHTML = `
+                    <tr>
+                        <th class="sticky-col">Agent & Emp No.</th>
+                        <th>Team Lead</th>
+                        ${weeks.map(w => `<th style="text-align:center;">Week<br><small style="font-weight:500; color:#64748b;">${w.label}</small></th>`).join('')}
+                        <th style="text-align:center;">Total ${targetStatus}</th>
+                    </tr>
+                `;
+
+                if (agentRows.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="${weeks.length + 3}" style="text-align:center; color:#64748b;">No agents match the current filter.</td></tr>`;
+                    return;
+                }
+
+                const colTotals = Object.fromEntries(weeks.map(w => [w.key, 0]));
+                let grandTotal = 0;
+
+                const rowsHtml = agentRows.map(item => {
+                    let rowTotal = 0;
+                    const weekCells = weeks.map(w => {
+                        const hrs = relevantReqs
+                            .filter(r => cleanNameFormat(r.agent) === item.agent && getWeekBoundsForDateStr(r.date).key === w.key)
+                            .reduce((sum, r) => sum + (parseFloat(r.duration) || 0), 0);
+                        rowTotal += hrs;
+                        colTotals[w.key] += hrs;
+                        return `<td style="text-align:center;">${formatHrsCell(hrs)}</td>`;
+                    }).join('');
+                    grandTotal += rowTotal;
+
+                    return `
+                        <tr>
+                            <td class="sticky-col"><b>${item.agent}</b></td>
+                            <td>${item.lead}</td>
+                            ${weekCells}
+                            <td style="text-align:center;"><b>${Math.round(rowTotal * 100) / 100} hrs</b></td>
+                        </tr>
+                    `;
+                }).join('');
+
+                const totalRowHtml = `
+                    <tr class="summary-total-row">
+                        <td class="sticky-col">Grand Total</td>
+                        <td>—</td>
+                        ${weeks.map(w => `<td style="text-align:center;">${Math.round(colTotals[w.key] * 100) / 100} hrs</td>`).join('')}
+                        <td style="text-align:center;">${Math.round(grandTotal * 100) / 100} hrs</td>
+                    </tr>
+                `;
+
+                tbody.innerHTML = rowsHtml + totalRowHtml;
+            }
         }
 
         function toggleSupFilterMode() {
@@ -1481,7 +1772,6 @@
                         return;
                     }
 
-                    // Map existing requests to First L. (Emp No.) and First L. lead
                     const requestUpdates = {};
                     requests.forEach(r => {
                         const cleanedAgent = cleanNameFormat(r.agent);
@@ -1739,23 +2029,41 @@
                 <head>
                     <meta charset="utf-8">
                     <style>
-                        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #1e293b; }
-                        h2 { color: #0f172a; border-bottom: 2px solid #4f46e5; padding-bottom: 6px; margin-top: 20px; }
-                        table { border-collapse: collapse; width: 100%; margin-bottom: 20px; font-size: 11pt; }
-                        th { background-color: #4f46e5; color: #ffffff; font-weight: bold; text-align: left; padding: 10px; border: 1px solid #cbd5e1; }
-                        td { padding: 8px 10px; border: 1px solid #cbd5e1; vertical-align: middle; mso-number-format:"\@"; }
-                        tr:nth-child(even) { background-color: #f8fafc; }
-                        .total-row { font-weight: bold; background-color: #e2e8f0; }
+                        body { font-family: 'Calibri', 'Segoe UI', Arial, sans-serif; color: #0f172a; }
+                        .doc-title { font-size: 15pt; font-weight: bold; color: #0f172a; }
+                        .doc-meta { font-size: 10pt; color: #334155; }
+                        .sec-title { font-size: 11.5pt; font-weight: bold; color: #0f172a; }
+                        table { border-collapse: collapse; font-size: 10pt; }
+                        th { background-color: #d9e1f2; color: #0f172a; font-weight: bold; text-align: center; padding: 4px 8px; border: 1px solid #94a3b8; }
+                        td { padding: 3px 8px; border: 1px solid #cbd5e1; vertical-align: middle; text-align: center; mso-number-format:"\@"; }
+                        tr:nth-child(even) td { background-color: #f8fafc; }
+                        .total-row td { font-weight: bold; background-color: #e2e8f0; color: #0f172a; }
                     </style>
                 </head>
                 <body>
-                    <h2>🛡️ Petro Overtime Management - Comprehensive Report</h2>
-                    <p><b>Status:</b> ${statusLabel} &nbsp;|&nbsp; <b>Date Range:</b> ${rangeLabel} &nbsp;|&nbsp; <b>Generated On:</b> ${new Date().toLocaleString()}</p>
+                    <colgroup>
+                        <col width="210">
+                        <col width="140">
+                        <col width="140">
+                        <col width="190">
+                        <col width="210">
+                        <col width="175">
+                        <col width="125">
+                        <col width="230">
+                        <col width="320">
+                    </colgroup>
+                    <div class="doc-title" style="height:24pt; line-height:24pt;">Petro Overtime Management - Comprehensive Report</div>
+                    <div class="doc-meta" style="height:18pt; line-height:18pt;"><b>Status:</b> ${statusLabel} &nbsp;|&nbsp; <b>Date Range:</b> ${rangeLabel} &nbsp;|&nbsp; <b>Generated On:</b> ${new Date().toLocaleString()}</div>
+                    <div style="height:10pt;"></div>
 
-                    <h3>1. Summary Per Team Lead (Approved Hours)</h3>
+                    <div class="sec-title" style="height:20pt; line-height:20pt;">Summary Per Team Lead (Approved Hours)</div>
                     <table>
+                        <colgroup>
+                            <col width="210">
+                            <col width="170">
+                        </colgroup>
                         <thead>
-                            <tr>
+                            <tr height="22">
                                 <th>Team Lead</th>
                                 <th>Total Approved Hours</th>
                             </tr>
@@ -1769,21 +2077,27 @@
             leadsList.forEach(l => {
                 let leadTotal = exportReqs.filter(r => cleanLeadFormat(r.lead) === l && r.status === 'Approved').reduce((sum, r) => sum + (parseFloat(r.duration) || 0), 0);
                 grandTotalApproved += leadTotal;
-                html += `<tr><td><b>${l}</b></td><td>${leadTotal} hrs</td></tr>`;
+                html += `<tr height="20"><td><b>${l}</b></td><td>${leadTotal} hrs</td></tr>`;
             });
 
             html += `
-                        <tr class="total-row">
+                        <tr height="22" class="total-row">
                             <td>Grand Total Approved</td>
                             <td>${grandTotalApproved} hrs</td>
                         </tr>
                         </tbody>
                     </table>
 
-                    <h3>2. Summary Per Date (Approved Hours)</h3>
+                    <div style="height:10pt;"></div>
+                    <div class="sec-title" style="height:20pt; line-height:20pt;">2. Summary Per Date (Approved Hours)</div>
                     <table>
+                        <colgroup>
+                            <col width="150">
+                            <col width="160">
+                            <col width="170">
+                        </colgroup>
                         <thead>
-                            <tr>
+                            <tr height="22">
                                 <th>Date</th>
                                 <th>Approved Requests</th>
                                 <th>Total Approved Hours</th>
@@ -1800,17 +2114,29 @@
             });
 
             Object.keys(dateMap).sort().forEach(d => {
-                html += `<tr><td>${d}</td><td>${dateMap[d].count}</td><td>${dateMap[d].hours} hrs</td></tr>`;
+                html += `<tr height="20"><td>${d}</td><td>${dateMap[d].count}</td><td>${dateMap[d].hours} hrs</td></tr>`;
             });
 
             html += `
                         </tbody>
                     </table>
 
-                    <h3>3. Detailed Overtime Requests</h3>
+                    <div style="height:10pt;"></div>
+                    <div class="sec-title" style="height:20pt; line-height:20pt;">3. Detailed Overtime Requests</div>
                     <table>
+                        <colgroup>
+                            <col width="210">
+                            <col width="140">
+                            <col width="130">
+                            <col width="190">
+                            <col width="210">
+                            <col width="175">
+                            <col width="125">
+                            <col width="230">
+                            <col width="320">
+                        </colgroup>
                         <thead>
-                            <tr>
+                            <tr height="22">
                                 <th>Agent Name & Emp No.</th>
                                 <th>Team Lead</th>
                                 <th>Date</th>
@@ -1818,7 +2144,7 @@
                                 <th>Computed OT per Day</th>
                                 <th>Submitted At</th>
                                 <th>Status</th>
-                                <th>Audit History (Processed By & Date/Time)</th>
+                                <th>Date/Time</th>
                                 <th>Lead Note</th>
                             </tr>
                         </thead>
@@ -1844,7 +2170,7 @@
                 }
 
                 html += `
-                    <tr>
+                    <tr height="20">
                         <td><b>${agentShort}</b></td>
                         <td>${leadShort}</td>
                         <td>${r.date || ''}</td>
@@ -1942,6 +2268,9 @@
             });
             metricHtml.push(`<div class="metric-card" style="border-left-color: var(--success);"><h4>Total Approved</h4><div class="value">${grandTotal} <span style="font-size:0.8rem; font-weight:normal; color:#64748b;">hrs</span></div></div>`);
             metricsContainer.innerHTML = metricHtml.join('');
+
+            // Render Weekly Accumulated Overtime (Sun - Sat)
+            renderWeeklyAccumulationTable();
 
             const filteredReqs = getFilteredRequestsForDashboard();
             if (filteredReqs.length === 0) {
